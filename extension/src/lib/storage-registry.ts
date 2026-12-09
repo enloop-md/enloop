@@ -24,13 +24,21 @@ import {
   versionIdFromFileName,
 } from "@tcm/shared";
 import { listFileNames, readTextFile, tryGetDir, tryReadJson, writeTextFile } from "./fs-utils.js";
+import {
+  McpClient,
+  clearNotionAuth,
+  hasNotionAuth,
+  signInToNotion,
+} from "./notion/mcp-client.js";
+import type { NotionConfig } from "./notion/notion-sync.js";
+import { NotionTools } from "./notion/notion-tools.js";
 
 /** `fsa`: a folder the user picked. `opfs`: the browser's own storage — the
  * origin-private file system — which needs no picker and no permission,
  * and is where a case dropped on the panel lands when no folder is
  * connected. The same `FsaDataStore` runs on both: OPFS hands out an
  * ordinary `FileSystemDirectoryHandle`. */
-export type StorageKind = "fsa" | "opfs";
+export type StorageKind = "fsa" | "opfs" | "notion";
 
 export interface StorageEntry {
   /** `st_` + 8 hex. Never derived from the folder name: two folders can share
@@ -51,6 +59,9 @@ export interface StorageEntry {
   renamed?: boolean;
   addedAt: string;
   order: number;
+  /** Present on a `notion` entry: the root page, the version ledger, and
+   * who signed in. Tokens are not here — see `notion/mcp-client.ts`. */
+  notion?: NotionConfig;
 }
 
 export type StoragePermission = "granted" | "prompt" | "denied" | "missing";
@@ -111,6 +122,7 @@ export async function listStorages(): Promise<StorageEntry[]> {
 }
 
 const INBOX_DIR = "inbox";
+const NOTION_DIR = "notion";
 export const INBOX_LABEL = "Inbox (this browser)";
 
 /** The directory dropped cases live in, inside the origin-private file
@@ -124,8 +136,24 @@ async function entryOf(id: string): Promise<StorageEntry | undefined> {
   return (await readList()).find((e) => e.id === id);
 }
 
+/** A Notion storage's working copy: an ordinary Enloop folder kept in
+ * browser-private storage, one directory per storage. */
+async function notionWorkingCopy(id: string): Promise<FileSystemDirectoryHandle> {
+  const root = await navigator.storage.getDirectory();
+  const all = await root.getDirectoryHandle(NOTION_DIR, { create: true });
+  return all.getDirectoryHandle(id, { create: true });
+}
+
 export async function getHandle(id: string): Promise<FileSystemDirectoryHandle | null> {
-  if ((await entryOf(id))?.kind === "opfs") {
+  const kind = (await entryOf(id))?.kind;
+  if (kind === "notion") {
+    try {
+      return await notionWorkingCopy(id);
+    } catch {
+      return null;
+    }
+  }
+  if (kind === "opfs") {
     try {
       return await opfsInbox();
     } catch {
@@ -152,6 +180,10 @@ export async function ensureInboxStorage(): Promise<StorageEntry> {
 }
 
 export async function permissionOf(id: string): Promise<StoragePermission> {
+  // A Notion storage is "granted" while a sign-in is stored. One that has
+  // since expired shows up on first use and clears itself, which turns this
+  // to "prompt" on the next refresh.
+  if ((await entryOf(id))?.kind === "notion") return (await hasNotionAuth(id)) ? "granted" : "prompt";
   // The browser's own storage is never asked for permission.
   if ((await entryOf(id))?.kind === "opfs") return (await getHandle(id)) ? "granted" : "missing";
   const handle = await getHandle(id);
@@ -165,6 +197,10 @@ export async function permissionOf(id: string): Promise<StoragePermission> {
 
 /** Must be called from a user gesture — Chrome refuses otherwise. */
 export async function requestAccess(id: string): Promise<boolean> {
+  if ((await entryOf(id))?.kind === "notion") {
+    await signInToNotion(id);
+    return true;
+  }
   if ((await entryOf(id))?.kind === "opfs") return (await getHandle(id)) !== null;
   const handle = await getHandle(id);
   if (!handle) return false;
@@ -186,6 +222,7 @@ export async function addFsaStorage(): Promise<StorageEntry> {
   const entries = await readList();
 
   for (const entry of entries) {
+    if (entry.kind === "notion") continue;
     const existing = await getHandle(entry.id);
     if (existing && (await existing.isSameEntry(handle))) {
       throw new DuplicateStorageError(
@@ -222,6 +259,50 @@ export async function addFsaStorage(): Promise<StorageEntry> {
  * which is a fallback, not a failure. A folder is still perfectly usable
  * under its directory name.
  */
+/**
+ * Connects a Notion page as a storage. Called from a click: it asks Chrome
+ * for notion.com, opens Notion's sign-in, checks the page can be read, and
+ * finds or creates the "Enloop versions" table on it.
+ */
+export async function addNotionStorage(rootUrl: string): Promise<StorageEntry> {
+  const id = newStorageId();
+  await signInToNotion(id);
+  try {
+    const tools = new NotionTools(new McpClient(id));
+    const capabilities = await tools.connect();
+    const self = await tools.getSelf();
+    const root = await tools.fetchPage(rootUrl.trim());
+    const twin = (await readList()).find((e) => e.notion?.rootPageId === root.id);
+    if (twin) {
+      throw new DuplicateStorageError(`That Notion page is already connected as “${twin.label}”.`);
+    }
+    const ledgerDataSourceUrl = root.ledgerDataSourceUrl ?? (await tools.createLedger(root.id));
+    const entries = await readList();
+    const entry: StorageEntry = {
+      id,
+      kind: "notion",
+      label: root.title.trim() || "Notion",
+      addedAt: new Date().toISOString(),
+      order: entries.length,
+      notion: {
+        rootPageId: root.id,
+        rootUrl: root.url,
+        ledgerDataSourceUrl,
+        workspaceName: self.workspaceName,
+        userName: self.userName,
+        userId: self.userId,
+        canReadHistory: capabilities.canReadHistory,
+        canUpload: capabilities.canUpload,
+      },
+    };
+    await writeList([...entries, entry]);
+    return entry;
+  } catch (e) {
+    await clearNotionAuth(id);
+    throw e;
+  }
+}
+
 async function readProjectName(root: FileSystemDirectoryHandle): Promise<string | null> {
   try {
     const file = await tryReadJson(root, PROJECT_FILE, projectFileSchema);
@@ -445,6 +526,17 @@ export async function syncProjectNames(): Promise<void> {
 /** Forgets a storage. **Never deletes a file** — the folder and everything in
  * it is left exactly as it was. */
 export async function removeStorage(id: string): Promise<void> {
+  if ((await entryOf(id))?.kind === "notion") {
+    // Forget the sign-in and this browser's copy. Nothing in Notion is touched.
+    await clearNotionAuth(id);
+    try {
+      const root = await navigator.storage.getDirectory();
+      const all = await root.getDirectoryHandle(NOTION_DIR);
+      await all.removeEntry(id, { recursive: true });
+    } catch {
+      // Never created, or already gone.
+    }
+  }
   await writeList((await readList()).filter((e) => e.id !== id));
   await del(handleKey(id));
 }

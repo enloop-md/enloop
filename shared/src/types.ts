@@ -201,6 +201,12 @@ export interface VersionSummary {
   changeNote: string;
   createdAt: string;
   stepCount: number;
+  /** False when the text of this version can no longer be read — a storage
+   * that keeps old text elsewhere (Notion's page history) has lost it.
+   * Absent = available. */
+  available?: boolean;
+  /** Who made the version, where the storage records it. */
+  author?: string;
 }
 
 export interface RunSummary {

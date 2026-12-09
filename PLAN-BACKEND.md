@@ -68,7 +68,7 @@ Locked in before planning; do not relitigate mid-execution.
 | # | Decision | Consequence |
 |---|---|---|
 | D1 | **Symfony 7.2 + Doctrine ORM 3 + Postgres 16 + Vue 3 (options API)** | Server is PHP, so `shared/src/markdown.ts` cannot be reused server-side. See section 3 — this is the biggest structural consequence in the plan. |
-| D2 | **Keep both storage modes; backend is the default** | `DataStore` gains a second implementation (`ApiDataStore`); `FsaDataStore` stays. The UI needs a mode picker and a capability flag set (section 8). |
+| D2 | **Keep both storage modes; backend is the default** | `DataStore` gains a second implementation (`ApiDataStore`); `FsaDataStore` stays. (Since PLAN-NOTION there is also a third storage kind, `notion`: an `FsaDataStore` working copy with a sync layer around it — the mode picker must account for it.) The UI needs a mode picker and a capability flag set (section 8). |
 | D3 | **Markdown stays the source of truth, stored as `TEXT` in its own table** | `case_version.body` holds the exact bytes a human or a skill wrote. Derived header fields are denormalized columns for listing/search. No files, no blob store for markdown. |
 | D4 | **Skills reach data over HTTP with an API token, via a thin Node CLI** | `references/data-folder.md`'s detection dance is replaced by `enloop` CLI calls. The FS path stays supported as a fallback for local mode. |
 | D5 | **Semantic parsing stays in TypeScript; PHP only indexes headers** | Section 3. PHP implements ~120 lines of header/outline extraction, never the full grammar. Parity is enforced by a shared fixture corpus. |

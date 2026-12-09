@@ -6,6 +6,25 @@ own numbers and are listed where they moved. Store uploads are the
 
 ## Unreleased
 
+### A Notion page as a storage
+
+- **Settings → Add a Notion page…** connects a page in your Notion
+  workspace as a storage beside your folders. Each case is a subpage of it,
+  written as ordinary Notion blocks; each run is a subpage of its case,
+  created when the run starts and kept current while it is in progress, with
+  screenshots attached at finish.
+- **Versions are the page's own history.** A table on the page, *Enloop
+  versions*, records each version — number, author, time, change note — and
+  older text is read back from Notion's page history. An edit someone makes
+  in Notion is recorded as the next version on the next sync; a save in
+  Enloop that raced one is refused and keeps your text.
+- Sign-in is Notion's own OAuth window; the extension gains the `identity`
+  permission for it and asks for `mcp.notion.com` and `api.notion.com` only
+  when a page is connected. **This is the first feature that sends data off
+  the machine** — `PRIVACY.md` and the store listing say what and when.
+- Not in a Notion storage yet: suites, the mid-run agent channel, shared
+  environments. Details in `docs/extension.md`.
+
 ### Imported cases are marked
 
 - **A case dropped on the panel as a file is marked imported.** Its

@@ -38,6 +38,9 @@ WHAT THE PANEL DOES
 - A test case is one Markdown file in a folder you pick. No server, no
   account, nothing uploaded — diffable files you commit next to the code they
   test.
+- Or keep cases in Notion: connect a Notion page and each case becomes a
+  subpage, each run a subpage of its case, with every version recorded in a
+  table on the page. Optional, and the only thing that sends data anywhere.
 - Run a case step by step: Go opens the screen a step names, Highlight
   scrolls to the element it points at and flashes it, quoted values type
   themselves into the page, and scripted steps run in the page and decide
@@ -173,8 +176,18 @@ deployment's base URL) resolve against the page the tester is actually on.
 chrome.storage keeps the panel's own small state — which screen was open and
 the capture preferences — so closing the side panel mid-run (which happens
 every time the tester clicks into the page under test) does not lose their
-place. Test cases and run results live in a local folder the user connects;
-no data leaves the machine.
+place. Test cases and run results live in a local folder the user connects.
+If the user connects a Notion page as a storage, the Notion sign-in token for
+it is kept here too.
+```
+
+`identity`:
+
+```
+Used only when the user chooses to connect a Notion page as a storage:
+chrome.identity.launchWebAuthFlow opens Notion's own OAuth sign-in window
+and returns the authorization code to the extension. No Google account is
+read and no sign-in happens unless the user asks for a Notion storage.
 ```
 
 Host permissions (`<all_urls>` is optional, requested at use):
@@ -183,12 +196,19 @@ Host permissions (`<all_urls>` is optional, requested at use):
 Site access is optional and requested per origin at the moment a step first
 needs to act on that site — never at install time. It is what lets
 Highlight, value insertion and automated steps run on the specific web app
-the user is testing, and on nothing else.
+the user is testing, and on nothing else. Connecting a Notion page asks, at
+that click, for mcp.notion.com and api.notion.com, which is where that
+storage's cases, run reports and screenshots are sent.
 ```
 
 ### Data usage certification
 
-Enloop collects no user data: tick **none** of the data categories. The
+Enloop's developers collect no user data: tick **none** of the data
+categories. (A user who connects a Notion page sends that storage's content
+to their own Notion workspace — a transfer the user starts, to a service the
+user chose, which the privacy policy describes; it is not collection by the
+developer.) Re-read this answer against the form's current wording before
+submitting a build that includes the Notion storage. The
 three disclosure certifications (no sale to third parties, no use unrelated
 to the single purpose, no use for creditworthiness) are all true — certify
 them, then certify policy compliance.

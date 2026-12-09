@@ -62,6 +62,7 @@ export function CaseDetailScreen({
   const [versions, setVersions] = useState<VersionSummary[] | null>(null);
   const [version, setVersion] = useState<TestCaseVersion | null>(null);
   const [selectedVersion, setSelectedVersion] = useState<string | null>(null);
+  const [externalUrl, setExternalUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   // What a run of the current version would actually execute: the case
@@ -121,11 +122,17 @@ export function CaseDetailScreen({
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([store.getTestCase(testCaseId), store.listVersions(testCaseId)])
-      .then(([m, v]) => {
+    Promise.all([
+      store.getTestCase(testCaseId),
+      store.listVersions(testCaseId),
+      // Only a storage with pages of its own (Notion) answers this.
+      store.getExternalUrl?.(testCaseId).catch(() => null) ?? null,
+    ])
+      .then(([m, v, url]) => {
         if (cancelled) return;
         setMeta(m);
         setVersions(v);
+        setExternalUrl(url);
         setSelectedVersion(m.currentVersion);
       })
       .catch((e) => !cancelled && setError(e));
@@ -603,9 +610,21 @@ export function CaseDetailScreen({
               <option key={v.version} value={v.version}>
                 v{v.version}
                 {v.version === meta.currentVersion ? " (current)" : ""} — {v.changeNote}
+                {v.author ? ` · ${v.author}` : ""}
+                {v.available === false ? " (no longer in Notion's history)" : ""}
               </option>
             ))}
           </select>
+          {externalUrl && (
+            <a
+              href={externalUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="ml-auto shrink-0 text-xs text-sky-600 hover:underline"
+            >
+              Open in Notion ↗
+            </a>
+          )}
         </div>
 
         {version && version.dependencies.length > 0 && (

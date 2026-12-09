@@ -56,7 +56,9 @@ example and the full grammar are in [docs/case-format.md](docs/case-format.md).
 Open source under the [MIT license](LICENSE) — the extension, the case parser,
 and the skills are all in this repo. Cases are plain Markdown in a folder you
 pick, read and written directly through the File System Access API: no server,
-no database, no account.
+no database, no account. A team that works in Notion can connect a Notion page
+as a storage instead — a subpage per case, a subpage per run, versions in the
+page's own history ([how](docs/extension.md#storage-a-notion-page)).
 
 ## Get started
 
