@@ -1,8 +1,10 @@
 import { useState } from "react";
+import { AddNotionForm } from "../../components/AddNotionForm.js";
 import { CaptureToggles } from "../../components/CaptureToggles.js";
 import { Header } from "../../components/Header.js";
 import { ScreenshotToggle } from "../../components/ScreenshotToggle.js";
 import { useWorkspace } from "../store/DataStoreProvider.js";
+import type { NotionSyncStatus } from "../../lib/notion/notion-sync.js";
 import { useCaptureSettings } from "../useCapture.js";
 import { useScreenshotPrefs } from "../useScreenshotPrefs.js";
 import { getBuildInfo } from "../../lib/build-info.js";
@@ -15,7 +17,16 @@ export function SettingsScreen({
   onBack: () => void;
   onEnvironments: (storageId: string) => void;
 }) {
-  const { storages, addStorage, removeStorage, renameStorage, reconnect } = useWorkspace();
+  const {
+    storages,
+    addStorage,
+    addNotionStorage,
+    notionStatus,
+    syncNotion,
+    removeStorage,
+    renameStorage,
+    reconnect,
+  } = useWorkspace();
   const build = getBuildInfo();
 
   return (
@@ -27,9 +38,10 @@ export function SettingsScreen({
             Storages ({storages.length})
           </h2>
           <p className="text-xs text-slate-400">
-            Every connected folder is live at once — the Library lists them all and lets you
+            Every connected storage is live at once — the Library lists them all and lets you
             filter. A folder inside an app repo keeps its cases with the code; Enloop writes a{" "}
-            <code>.gitignore</code> so run history stays local.
+            <code>.gitignore</code> so run history stays local. A Notion page keeps its cases
+            where the team already reads: one subpage per case, one per run.
           </p>
           {storages.map((storage) => (
             <StorageRow
@@ -39,6 +51,15 @@ export function SettingsScreen({
               onReconnect={() => void reconnect(storage.id)}
               onRemove={() => void removeStorage(storage.id)}
               onEnvironments={() => onEnvironments(storage.id)}
+              notion={
+                storage.kind === "notion"
+                  ? {
+                      url: storage.notion?.rootUrl ?? null,
+                      status: notionStatus[storage.id] ?? null,
+                      onSync: () => void syncNotion(storage.id),
+                    }
+                  : null
+              }
             />
           ))}
           <button
@@ -47,20 +68,12 @@ export function SettingsScreen({
           >
             Add a folder…
           </button>
+          <AddNotionForm onAdd={addNotionStorage} />
         </section>
 
         <CaptureSection />
 
         <ScreenshotSection />
-
-        <section className="space-y-2">
-          <h2 className="text-xs font-semibold uppercase text-slate-400">Remote (coming later)</h2>
-          <div className="rounded border border-dashed border-slate-300 p-3 text-sm text-slate-400">
-            Point at a server URL to share data across machines. Not built yet — the storage
-            layer is written against a swappable interface so this can be added without changing
-            the rest of the app.
-          </div>
-        </section>
 
         <section className="space-y-2">
           <h2 className="text-xs font-semibold uppercase text-slate-400">About</h2>
@@ -145,12 +158,15 @@ function StorageRow({
   onReconnect,
   onRemove,
   onEnvironments,
+  notion,
 }: {
   storage: { id: string; label: string; folderName: string; permission: string };
   onRename: (label: string) => void;
   onReconnect: () => void;
   onRemove: () => void;
   onEnvironments: () => void;
+  /** Set for a Notion storage: its page, its sync state, and Sync now. */
+  notion: { url: string | null; status: NotionSyncStatus | null; onSync: () => void } | null;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(storage.label);
@@ -181,18 +197,45 @@ function StorageRow({
           <span className="flex-1 truncate font-medium text-slate-800">{storage.label}</span>
           {storage.permission !== "granted" && (
             <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800">
-              {storage.permission === "missing" ? "not found" : "needs permission"}
+              {notion
+                ? "signed out"
+                : storage.permission === "missing"
+                  ? "not found"
+                  : "needs permission"}
             </span>
           )}
         </div>
       )}
-      {editing && (
+      {editing && !notion && (
         <p className="mt-1 text-[11px] text-slate-400">
           Written to <span className="font-mono">project.json</span> in the folder, so the name
           travels with the repo.
         </p>
       )}
-      <p className="mt-0.5 font-mono text-[11px] text-slate-400">{storage.folderName}/</p>
+      {notion ? (
+        <div className="mt-0.5 space-y-0.5 text-[11px] text-slate-400">
+          <p>
+            Notion · {storage.folderName}
+            {notion.status?.syncing
+              ? " · syncing…"
+              : notion.status?.lastPulledAt
+                ? ` · synced ${relativeTime(notion.status.lastPulledAt)}`
+                : ""}
+          </p>
+          {notion.status?.error && <p className="text-red-700">{notion.status.error}</p>}
+          {notion.status && notion.status.notCases.length > 0 && (
+            <p>
+              {notion.status.notCases.length} page
+              {notion.status.notCases.length === 1 ? "" : "s"} under it{" "}
+              {notion.status.notCases.length === 1 ? "is not a case" : "are not cases"} and{" "}
+              {notion.status.notCases.length === 1 ? "is" : "are"} left alone:{" "}
+              {notion.status.notCases.map((n) => n.title || "Untitled").join(", ")}
+            </p>
+          )}
+        </div>
+      ) : (
+        <p className="mt-0.5 font-mono text-[11px] text-slate-400">{storage.folderName}/</p>
+      )}
 
       <div className="mt-2 flex flex-wrap gap-2">
         {storage.permission !== "granted" && (
@@ -200,8 +243,27 @@ function StorageRow({
             onClick={onReconnect}
             className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50"
           >
-            Reconnect
+            {notion ? "Sign in to Notion again" : "Reconnect"}
           </button>
+        )}
+        {notion && storage.permission === "granted" && (
+          <button
+            onClick={notion.onSync}
+            disabled={notion.status?.syncing}
+            className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+          >
+            Sync now
+          </button>
+        )}
+        {notion?.url && (
+          <a
+            href={notion.url}
+            target="_blank"
+            rel="noreferrer"
+            className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50"
+          >
+            Open in Notion
+          </a>
         )}
         <button
           onClick={() => {
@@ -240,7 +302,9 @@ function StorageRow({
               Cancel
             </button>
             <p className="w-full text-[11px] text-slate-500">
-              Enloop forgets this folder. Nothing inside it is deleted.
+              {notion
+                ? "Enloop forgets this page and clears its copy in this browser, including run details that were only mirrored to Notion as reports. Nothing in Notion is deleted."
+                : "Enloop forgets this folder. Nothing inside it is deleted."}
             </p>
           </>
         ) : (

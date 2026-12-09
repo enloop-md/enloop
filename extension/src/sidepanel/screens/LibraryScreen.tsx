@@ -278,7 +278,7 @@ export function LibraryScreen({
   onOpenFreeRun: (freeRunId: string) => void;
 }) {
   const store = useReadyStore();
-  const { storages, degraded, reconnect } = useWorkspace();
+  const { storages, degraded, reconnect, notionStatus, syncNotion } = useWorkspace();
   const { importCase } = useDataStore();
   const { refresh } = useDataStore();
   const [refreshing, setRefreshing] = useState(false);
@@ -514,16 +514,70 @@ export function LibraryScreen({
             >
               <span className="flex-1 truncate">
                 <span className="font-medium">{s.label}</span>{" "}
-                {s.permission === "missing" ? "could not be found" : "needs permission again"}
+                {s.kind === "notion"
+                  ? "is signed out of Notion"
+                  : s.permission === "missing"
+                    ? "could not be found"
+                    : "needs permission again"}
               </span>
               <button
                 onClick={() => void reconnect(s.id)}
                 className="shrink-0 rounded bg-amber-600 px-2 py-0.5 font-medium text-white hover:bg-amber-500"
               >
-                Reconnect
+                {s.kind === "notion" ? "Sign in" : "Reconnect"}
               </button>
             </div>
           ))}
+        {/* A Notion storage that could not sync still lists what this browser
+            has; the banner says the list may be behind, and why. */}
+        {storages
+          .filter((s) => s.kind === "notion" && s.permission === "granted")
+          .map((s) => {
+            const status = notionStatus[s.id];
+            if (!status) return null;
+            const stray = status.notCases.length + status.missing.length;
+            if (!status.error && !status.syncing && stray === 0) return null;
+            return (
+              <div
+                key={`notion-${s.id}`}
+                className={`rounded border px-2.5 py-1.5 text-xs ${
+                  status.error
+                    ? "border-red-200 bg-red-50 text-red-700"
+                    : "border-slate-200 bg-slate-50 text-slate-500"
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <span className="flex-1">
+                    <span className="font-medium">{s.label}</span>{" "}
+                    {status.error
+                      ? `did not sync with Notion: ${status.error}`
+                      : status.syncing
+                        ? "is syncing with Notion…"
+                        : "is in sync with Notion."}
+                  </span>
+                  {status.error && !status.syncing && (
+                    <button
+                      onClick={() => void syncNotion(s.id)}
+                      className="shrink-0 rounded bg-red-600 px-2 py-0.5 font-medium text-white hover:bg-red-500"
+                    >
+                      Retry
+                    </button>
+                  )}
+                </div>
+                {status.notCases.length > 0 && (
+                  <p className="mt-1">
+                    Not read as cases, and left alone:{" "}
+                    {status.notCases.map((n) => n.title || "Untitled").join(", ")}
+                  </p>
+                )}
+                {status.missing.length > 0 && (
+                  <p className="mt-1">
+                    No longer under the page in Notion, archived here: {status.missing.join(", ")}
+                  </p>
+                )}
+              </div>
+            );
+          })}
         {degraded.map((d) => {
           const label = storages.find((s) => s.id === d.storageId)?.label ?? d.storageId;
           return (

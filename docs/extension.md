@@ -84,12 +84,12 @@ panel — a build alone does not refresh an already-loaded extension.
 
 ## Storage: the connected folder
 
-Local files are the only storage today. The folder you pick **is** the
-database — the extension reads and writes it directly through the File System
-Access API, and there is no server, no account, and nothing uploaded. (A
-remote option is planned; `DataStore` is an interface with one implementation
-so far, so it can be added without touching the screens. Until then, sharing
-cases means sharing the folder — commit it, or put it on a synced drive.)
+A folder is the default storage. The folder you pick **is** the database —
+the extension reads and writes it directly through the File System Access
+API, and there is no server, no account, and nothing uploaded. Sharing cases
+means sharing the folder — commit it, or put it on a synced drive. A team
+that works in Notion can connect a Notion page instead; see
+[Storage: a Notion page](#storage-a-notion-page).
 
 Two things follow from that API, and both are Chrome's design rather than
 bugs:
@@ -120,6 +120,65 @@ bugs:
   groups those rows by `@project`.
 
 **Disconnect** in Settings forgets the folder; it never deletes anything.
+
+## Storage: a Notion page
+
+**Settings → Add a Notion page…**, paste the link to a page, and sign in to
+Notion in the window that opens. The page becomes a storage beside your
+folders: the Library lists its cases with everyone else's, and a run works
+the way it does anywhere.
+
+What the team sees in Notion:
+
+```
+Checkout QA                      ← the page you connected
+├── Enloop versions              ← a table: one row per version
+├── Sign in with SSO             ← one subpage per case
+│   ├── Run 2026-12-03 14:02 · v3 · passed      ← one subpage per run
+│   └── Run 2026-12-03 16:40 · v4 · in progress
+└── Sync a contact to the mailer
+```
+
+- **A case is a page.** The page title is the case title and the body is the
+  case, as ordinary Notion headings, lists and paragraphs. People can edit it
+  there.
+- **Versions are Notion's page history.** Saving in Enloop rewrites the page
+  and adds a row to *Enloop versions* — version number, who, when, the change
+  note — and a comment on the page. Enloop keeps no second copy of old text
+  in Notion: opening an older version reads it back from page history. How
+  far back that reaches is your Notion plan's page-history limit; a version
+  older than that is listed but marked as no longer available.
+- **An edit made in Notion becomes a version.** The next sync (opening the
+  Library, starting a run, or *Sync now* in Settings) notices the page no
+  longer matches its newest row and records it as the next version, with the
+  editor's name. If you were editing the same case in Enloop, your save is
+  refused with a message, your text stays in the editor, and nothing is
+  overwritten.
+- **A run page follows the run.** It appears when the run starts and is
+  updated within a few seconds of each verdict; screenshots are attached when
+  the run finishes. It is a mirror: an edit made on a run page is replaced by
+  the next update.
+
+What stays in the browser: a working copy of the cases, and each run's full
+state — step results, console capture, screenshot files. The run page in
+Notion is the report, not the run, so a run started in one browser cannot be
+continued in another, and *All runs* lists the runs made in this browser.
+Removing the storage clears that working copy; nothing in Notion is deleted.
+
+Not in a Notion storage yet: suites, shared environments (environments work
+but stay in the browser), and the mid-run agent channel — questions, commands
+and case swaps need a session watching a folder.
+
+Things to know:
+
+- Keep the *Enloop versions* table. Deleting rows makes Enloop record the
+  current text of those cases again as new versions; version labels on old
+  runs are unaffected.
+- A page under the root that does not read as a case is left alone and listed
+  in Settings.
+- Moving a case's page out from under the root archives the case in Enloop.
+- The sign-in lasts as long as Notion allows a refresh (months of regular
+  use). When it ends, the storage shows *Sign in to Notion again*.
 
 ## Site access
 

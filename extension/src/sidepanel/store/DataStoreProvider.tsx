@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -15,10 +16,15 @@ import type {
   TestCaseMeta,
 } from "@tcm/shared";
 import { joinId } from "@tcm/shared";
-import { describeError } from "../../lib/errors.js";
+import { describeError, NotionAuthError, NotionUnavailableError } from "../../lib/errors.js";
 import { FsaDataStore } from "../../lib/fsa-store.js";
+import { McpClient, hasNotionAuth } from "../../lib/notion/mcp-client.js";
+import { createNotionDataStore, type NotionDataStore } from "../../lib/notion/notion-store.js";
+import { NotionSync, type NotionSyncStatus } from "../../lib/notion/notion-sync.js";
+import { NotionTools } from "../../lib/notion/notion-tools.js";
 import {
   addFsaStorage,
+  addNotionStorage as connectNotionPage,
   getHandle,
   listStorages,
   migrateLegacyStorage,
@@ -59,6 +65,13 @@ interface DataStoreContextValue {
   defaultStorageId: string | null;
   setDefaultStorageId: (id: string) => void;
   addStorage: () => Promise<void>;
+  /** Connects a Notion page as a storage. Throws with a sentence to show
+   * beside the form; the caller keeps what was typed. */
+  addNotionStorage: (rootUrl: string) => Promise<void>;
+  /** Sync state of each mounted Notion storage, by storage id. */
+  notionStatus: Record<string, NotionSyncStatus>;
+  /** Pulls a Notion storage now, whatever the throttle says. */
+  syncNotion: (id: string) => Promise<void>;
   removeStorage: (id: string) => Promise<void>;
   renameStorage: (id: string, label: string) => Promise<void>;
   reconnect: (id: string) => Promise<void>;
@@ -86,6 +99,13 @@ export function DataStoreProvider({ children }: { children: ReactNode }) {
   const [degraded, setDegraded] = useState<DegradedStorage[]>([]);
   const [stores, setStores] = useState<Map<string, DataStore>>(new Map());
   const [defaultStorageId, setDefaultId] = useState<string | null>(null);
+  const [notionStatus, setNotionStatus] = useState<Record<string, NotionSyncStatus>>({});
+  // Bumped when a Notion pull changed cases: it is a dependency of the
+  // workspace store below, so every screen that lists on `[store]` re-lists.
+  const [revision, setRevision] = useState(0);
+  // A Notion store holds timers and an in-flight queue; it must outlive a
+  // `refresh()`, which otherwise rebuilds every store from scratch.
+  const notionStores = useRef(new Map<string, NotionDataStore>());
 
   /** Re-reads the registry and rebuilds the mounted children. Called on boot
    * and after anything that changes what is connected. */
@@ -107,8 +127,39 @@ export function DataStoreProvider({ children }: { children: ReactNode }) {
     for (const entry of entries) {
       const handle = await getHandle(entry.id);
       const permission = await permissionOf(entry.id);
+      if (entry.kind === "notion" && entry.notion) {
+        statuses.push({ ...entry, permission, folderName: entry.notion.workspaceName });
+        if (!handle || permission !== "granted") {
+          notionStores.current.delete(entry.id);
+          continue;
+        }
+        let notion = notionStores.current.get(entry.id);
+        if (!notion) {
+          const id = entry.id;
+          const sync = new NotionSync(handle, new NotionTools(new McpClient(id)), entry.notion, {
+            onChange: () => setRevision((n) => n + 1),
+            onStatus: (status) => {
+              setNotionStatus((all) => ({ ...all, [id]: status }));
+              // A sign-in that ended mid-session clears its own tokens; pick
+              // that up so the storage reads "signed out", not just "error".
+              if (status.error) {
+                void hasNotionAuth(id).then((signedIn) => {
+                  if (!signedIn && notionStores.current.has(id)) void refresh();
+                });
+              }
+            },
+          });
+          notion = createNotionDataStore(new FsaDataStore(handle), sync);
+          notionStores.current.set(id, notion);
+        }
+        mounted.set(entry.id, notion);
+        continue;
+      }
       statuses.push({ ...entry, permission, folderName: handle?.name ?? "—" });
       if (handle && permission === "granted") mounted.set(entry.id, new FsaDataStore(handle));
+    }
+    for (const id of [...notionStores.current.keys()]) {
+      if (!entries.some((e) => e.id === id)) notionStores.current.delete(id);
     }
 
     setStorages(statuses);
@@ -128,7 +179,8 @@ export function DataStoreProvider({ children }: { children: ReactNode }) {
   const store = useMemo(() => {
     if (stores.size === 0) return null;
     return new WorkspaceStore(stores, setDegraded, defaultStorageId);
-  }, [stores, defaultStorageId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `revision` is the point: see above.
+  }, [stores, defaultStorageId, revision]);
 
   // "The panel is open" is a fact only the panel can state, and the agent
   // session watching a data folder kills the scripts it spawned once this
@@ -158,6 +210,20 @@ export function DataStoreProvider({ children }: { children: ReactNode }) {
       setState({ status: "error", message: describeError(e) });
     }
   }, [refresh, setDefaultStorageId]);
+
+  const addNotionStorage = useCallback(
+    async (rootUrl: string) => {
+      const entry = await connectNotionPage(rootUrl);
+      setDefaultStorageId(entry.id);
+      await refresh();
+    },
+    [refresh, setDefaultStorageId],
+  );
+
+  const syncNotion = useCallback(async (id: string) => {
+    // The failure is already in `notionStatus`; nothing to add here.
+    await notionStores.current.get(id)?.sync.pull().catch(() => undefined);
+  }, []);
 
   const importCase = useCallback(
     async (markdown: string, fileName: string): Promise<string> => {
@@ -193,6 +259,14 @@ export function DataStoreProvider({ children }: { children: ReactNode }) {
     async (id: string) => {
       try {
         await requestAccess(id);
+      } catch (e) {
+        // A Notion sign-in that was closed or refused is an answer, not a
+        // crash: say so on the storage's row.
+        if (!(e instanceof NotionAuthError || e instanceof NotionUnavailableError)) throw e;
+        setNotionStatus((all) => ({
+          ...all,
+          [id]: { syncing: false, error: describeError(e), notCases: [], missing: [], lastPulledAt: null },
+        }));
       } finally {
         // Re-read either way: a refused prompt should still update the row.
         await refresh();
@@ -211,6 +285,9 @@ export function DataStoreProvider({ children }: { children: ReactNode }) {
         defaultStorageId,
         setDefaultStorageId,
         addStorage,
+        addNotionStorage,
+        notionStatus,
+        syncNotion,
         removeStorage,
         renameStorage,
         reconnect,
@@ -247,6 +324,9 @@ export interface WorkspaceValue {
   defaultStorageId: string | null;
   setDefaultStorageId: (id: string) => void;
   addStorage: () => Promise<void>;
+  addNotionStorage: (rootUrl: string) => Promise<void>;
+  notionStatus: Record<string, NotionSyncStatus>;
+  syncNotion: (id: string) => Promise<void>;
   removeStorage: (id: string) => Promise<void>;
   renameStorage: (id: string, label: string) => Promise<void>;
   reconnect: (id: string) => Promise<void>;
@@ -266,6 +346,9 @@ export function useWorkspace(): WorkspaceValue {
     defaultStorageId: ctx.defaultStorageId,
     setDefaultStorageId: ctx.setDefaultStorageId,
     addStorage: ctx.addStorage,
+    addNotionStorage: ctx.addNotionStorage,
+    notionStatus: ctx.notionStatus,
+    syncNotion: ctx.syncNotion,
     removeStorage: ctx.removeStorage,
     renameStorage: ctx.renameStorage,
     reconnect: ctx.reconnect,

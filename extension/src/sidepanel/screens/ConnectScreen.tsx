@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useDataStore } from "../store/DataStoreProvider.js";
+import { AddNotionForm } from "../../components/AddNotionForm.js";
 import { DropCase } from "../../components/DropCase.js";
 
 const DOCS_URL = "https://github.com/enloop-md/enloop#readme";
@@ -18,7 +19,8 @@ const DOCS_URL = "https://github.com/enloop-md/enloop#readme";
  * three working folders behind one stale grant.
  */
 export function ConnectScreen() {
-  const { state, storages, addStorage, reconnect, importCase } = useDataStore();
+  const { state, storages, addStorage, addNotionStorage, notionStatus, reconnect, importCase } =
+    useDataStore();
 
   if (state.status === "loading") {
     return <Centered>Loading…</Centered>;
@@ -31,8 +33,12 @@ export function ConnectScreen() {
       <Centered>
         <h1 className="text-lg font-semibold text-slate-800">Welcome back</h1>
         <p className="text-sm text-slate-600">
-          Chrome asks for folder permission again each time it restarts.
-          {lapsed.length > 1 ? " Each folder is asked for separately." : ""}
+          {lapsed.every((s) => s.kind === "notion")
+            ? "The Notion sign-in has ended. Signing in again picks up where you left off."
+            : "Chrome asks for folder permission again each time it restarts."}
+          {lapsed.filter((s) => s.kind !== "notion").length > 1
+            ? " Each folder is asked for separately."
+            : ""}
         </p>
         <div className="w-full space-y-1.5">
           {lapsed.map((storage) => (
@@ -46,8 +52,14 @@ export function ConnectScreen() {
                   so the directory alone makes this list four identical
                   buttons. The name comes from the folder's `project.json`. */}
               <span className="min-w-0 flex-1 truncate">
-                Reconnect <span className="font-medium">{storage.label}</span>
-                {storage.folderName !== storage.label && (
+                {storage.kind === "notion" ? "Sign in to Notion again for" : "Reconnect"}{" "}
+                <span className="font-medium">{storage.label}</span>
+                {storage.kind === "notion" && notionStatus[storage.id]?.error && (
+                  <span className="block text-[10px] font-normal text-amber-200">
+                    {notionStatus[storage.id]?.error}
+                  </span>
+                )}
+                {storage.kind !== "notion" && storage.folderName !== storage.label && (
                   <span className="block truncate font-mono text-[10px] font-normal text-slate-400">
                     {storage.folderName}/
                   </span>
@@ -68,6 +80,11 @@ export function ConnectScreen() {
         >
           Connect another folder…
         </button>
+        <AddNotionForm
+          onAdd={addNotionStorage}
+          label="Connect a Notion page…"
+          className="text-xs text-sky-600 hover:underline"
+        />
         <DropCase onImport={(md, file) => importCase(md, file).then(() => undefined)} />
       </Centered>
     );
@@ -79,7 +96,8 @@ export function ConnectScreen() {
       <p className="text-sm text-slate-600">
         Pick a folder on this machine — or the repository that ships its cases; Enloop finds
         the case folder inside it. Cases and run reports are plain Markdown there — no server,
-        no account, nothing uploaded.
+        no account, nothing uploaded. A team that already works in Notion can connect a Notion
+        page instead.
       </p>
       <div className="w-full rounded border border-slate-200 bg-slate-50 p-2.5 text-left text-xs text-slate-500">
         <p className="mb-1 font-medium text-slate-600">It creates three folders inside:</p>
@@ -101,6 +119,11 @@ export function ConnectScreen() {
       >
         Connect folder…
       </button>
+      <AddNotionForm
+        onAdd={addNotionStorage}
+        label="Or connect a Notion page…"
+        className="text-xs text-sky-600 hover:underline"
+      />
       <p className="text-xs text-slate-400">
         Cases are written by the Enloop skills in Claude Code or Codex, and run here. You can
         load an example case once a folder is connected.{" "}

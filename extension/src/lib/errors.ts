@@ -13,6 +13,18 @@ import { NotFoundError } from "./fs-utils.js";
  * the next step is the entire job of this module.
  */
 
+/** The Notion sign-in is missing, expired or was refused. Reconnecting the
+ * storage (a new sign-in) is the only thing that fixes it. */
+export class NotionAuthError extends Error {}
+
+/** The case's page in Notion changed after the editor loaded it. The edit
+ * made there has been recorded as its own version; nothing was overwritten. */
+export class NotionConflictError extends Error {}
+
+/** Notion could not be reached, answered with something Enloop cannot read,
+ * or no longer has what was asked for. */
+export class NotionUnavailableError extends Error {}
+
 /** Errors that mean the connected folder itself is the problem, so the panel
  * can offer to reconnect it rather than only describing the failure. */
 export function isFolderAccessError(e: unknown): boolean {

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { parseCaseDocument, starterSuiteTemplate } from "@tcm/shared";
 import { ErrorNotice } from "../../components/ErrorNotice.js";
 import { Header } from "../../components/Header.js";
-import { useReadyStore } from "../store/DataStoreProvider.js";
+import { useReadyStore, useWorkspace } from "../store/DataStoreProvider.js";
 
 export function SuiteEditorScreen({
   suiteId,
@@ -14,6 +14,7 @@ export function SuiteEditorScreen({
   onSaved: (suiteId: string) => void;
 }) {
   const store = useReadyStore();
+  const { storages, defaultStorageId, createSuiteIn } = useWorkspace();
   const isNew = !suiteId;
 
   const [text, setText] = useState(isNew ? starterSuiteTemplate() : "");
@@ -67,7 +68,11 @@ export function SuiteEditorScreen({
     setBusy(true);
     try {
       if (isNew) {
-        const suite = await store.createSuite(text);
+        // A Notion storage holds no suites, so a new suite goes to the default
+        // storage when that can hold one and to the first folder otherwise.
+        const holdsSuites = storages.filter((s) => s.permission === "granted" && s.kind !== "notion");
+        const target = holdsSuites.find((s) => s.id === defaultStorageId) ?? holdsSuites[0];
+        const suite = target ? await createSuiteIn(target.id, text) : await store.createSuite(text);
         onSaved(suite.id);
       } else {
         await store.saveSuite(suiteId, text);

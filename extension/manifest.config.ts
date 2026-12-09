@@ -52,7 +52,7 @@ export default defineManifest({
   // invoked that way it stays
   // photographable until it navigates to another origin, the runner's own
   // photos included (see lib/page-capture.ts).
-  permissions: ["sidePanel", "scripting", "tabs", "storage", "activeTab", "contextMenus"],
+  permissions: ["sidePanel", "scripting", "tabs", "storage", "activeTab", "contextMenus", "identity"],
   commands: {
     "take-screenshot": {
       suggested_key: { default: "Alt+Shift+S" },

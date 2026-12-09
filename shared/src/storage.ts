@@ -66,6 +66,12 @@ export interface TestCaseStore {
    * the fix belongs in.
    */
   getCaseContext(testCaseId: string): Promise<CaseContext | null>;
+  /**
+   * Where this case can be opened outside Enloop, when its storage keeps it
+   * somewhere with an address of its own (a Notion page). Optional: a
+   * folder store has no such place and does not implement it.
+   */
+  getExternalUrl?(testCaseId: string): Promise<string | null>;
 }
 
 /** Everything that reads/writes runs. Same swap-later story as TestCaseStore. */

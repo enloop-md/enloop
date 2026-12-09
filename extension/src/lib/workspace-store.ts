@@ -224,6 +224,11 @@ export class WorkspaceStore implements DataStore {
     return this.createTestCaseIn(this.target(storageId).storageId, bodyMarkdown, suiteId, importedFrom);
   }
 
+  async getExternalUrl(id: string): Promise<string | null> {
+    const { store, localId } = this.route(id);
+    return (await store.getExternalUrl?.(localId)) ?? null;
+  }
+
   async createTestCaseIn(
     storageId: string,
     bodyMarkdown: string,
